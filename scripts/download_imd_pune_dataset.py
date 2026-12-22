@@ -1,7 +1,7 @@
 """Download and normalize the public-domain Pune daily temperature dataset.
 
-Source: OpenCity resource sourced from India Meteorological Department (IMD).
-The source file contains daily date, rainfall, maximum temperature and minimum
+Source: OpenCity resource attributed to the India Meteorological Department (IMD).
+The source contains daily date, rainfall, maximum temperature and minimum
 temperature. The controller uses the daily midpoint (Tmax + Tmin) / 2 as an
 outdoor-air temperature test input; it is not an indoor sensor measurement.
 """
@@ -20,7 +20,6 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "data" / "pune_daily_temperature_imd.csv"
 
-# Public-domain CSV resource listed on OpenCity; source organization: IMD.
 SOURCE_URL = (
     "https://newdata.opencity.in/dataset/e57cd149-fd78-4853-80b8-47d3d082845e/"
     "resource/7a654494-2597-4405-8eb4-f0db760f1c1b/download/"
@@ -54,7 +53,9 @@ def parse_number(value: Optional[str]) -> Optional[float]:
         number = float(text)
     except ValueError:
         return None
-    return number if number == number else None  # reject NaN
+    if number != number or number in {-999.0, -9999.0, 9999.0}:
+        return None
+    return number
 
 
 def parse_date(value: str) -> str:
@@ -73,11 +74,19 @@ def parse_date(value: str) -> str:
             return datetime.strptime(text, date_format).date().isoformat()
         except ValueError:
             continue
-    # Support ISO timestamps as well as simple date strings.
     try:
         return datetime.fromisoformat(text.replace("Z", "+00:00")).date().isoformat()
     except ValueError as exc:
         raise ValueError(f"Unsupported date value: {value!r}") from exc
+
+
+def _first_value(row: Dict[str, str], *candidates: str) -> Optional[str]:
+    """Return the first populated value among normalized source column names."""
+    for candidate in candidates:
+        value = row.get(candidate)
+        if value is not None and value.strip():
+            return value
+    return None
 
 
 def normalize_imd_rows(
@@ -89,18 +98,17 @@ def normalize_imd_rows(
 
     for row_number, row in enumerate(rows, start=2):
         by_header = {normalize_header(key): value for key, value in row.items() if key}
-        date_value = by_header.get("date") or by_header.get("datetime")
+        date_value = _first_value(by_header, "date", "datetime")
         temp_max = parse_number(
-            by_header.get("tempmax")
-            or by_header.get("maximumtemperature")
-            or by_header.get("maxtemperature")
+            _first_value(by_header, "tempmax", "tempmaxc", "maximumtemperature", "maxtemperature")
         )
         temp_min = parse_number(
-            by_header.get("tempmin")
-            or by_header.get("minimumtemperature")
-            or by_header.get("mintemperature")
+            _first_value(by_header, "tempmin", "tempm inc", "tempminc", "minimumtemperature", "mintemperature")
         )
         if not date_value or temp_max is None or temp_min is None:
+            skipped += 1
+            continue
+        if not -90 <= temp_min <= 65 or not -90 <= temp_max <= 65:
             skipped += 1
             continue
         if temp_min > temp_max:
@@ -109,7 +117,7 @@ def normalize_imd_rows(
             )
 
         date_iso = parse_date(date_value)
-        rain = parse_number(by_header.get("rain"))
+        rain = parse_number(_first_value(by_header, "rain", "rainmm", "rainfall"))
         daily_mean = (temp_max + temp_min) / 2.0
         normalized.append(
             {
@@ -128,7 +136,7 @@ def normalize_imd_rows(
             "No valid records found. Expected source columns Date, Temp Max and Temp Min."
         )
     if skipped:
-        print(f"Skipped {skipped} source row(s) with missing date/temperature values.")
+        print(f"Skipped {skipped} source row(s) with missing or implausible values.")
     return normalized
 
 
@@ -139,7 +147,6 @@ def download_source(url: str = SOURCE_URL, timeout: int = 60) -> str:
     )
     with urlopen(request, timeout=timeout) as response:
         payload = response.read()
-    # The public CSV is expected to be UTF-8; utf-8-sig also removes a BOM.
     return payload.decode("utf-8-sig")
 
 
@@ -158,11 +165,7 @@ def main() -> int:
         default=24.0,
         help="Assumed controller setpoint in °C (default: 24)",
     )
-    parser.add_argument(
-        "--source-url",
-        default=SOURCE_URL,
-        help=argparse.SUPPRESS,
-    )
+    parser.add_argument("--source-url", default=SOURCE_URL, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     try:
@@ -191,10 +194,7 @@ def main() -> int:
         return 0
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"Dataset download/preparation failed: {exc}", file=sys.stderr)
-        print(
-            "Check your internet connection and the source URL, then retry.",
-            file=sys.stderr,
-        )
+        print("Check your internet connection and the source URL, then retry.", file=sys.stderr)
         return 1
 
 
