@@ -5,6 +5,7 @@ from pathlib import Path
 from src.fuzzy_temperature.dataset import process_dataset
 
 ROOT = Path(__file__).resolve().parent
+DEFAULT_INPUT = ROOT / "data" / "pune_daily_temperature_imd.csv"
 
 
 def create_plot(results, output_path):
@@ -20,16 +21,16 @@ def create_plot(results, output_path):
     setpoints = [row["setpoint_c"] for row in results]
     heater = [row["heater_power_percent"] for row in results]
 
-    fig, axes = plt.subplots(2, 1, figsize=(9, 7), sharex=True)
-    axes[0].plot(samples, measured, marker="o", label="Measured temperature")
-    axes[0].plot(samples, setpoints, linestyle="--", label="Setpoint")
+    fig, axes = plt.subplots(2, 1, figsize=(10, 7), sharex=True)
+    axes[0].plot(samples, measured, label="Daily mean outdoor temperature")
+    axes[0].plot(samples, setpoints, linestyle="--", label="Assumed setpoint")
     axes[0].set_ylabel("Temperature (°C)")
-    axes[0].set_title("Fuzzy Temperature Controller — Dataset Results")
+    axes[0].set_title("Mamdani Fuzzy Controller — Pune IMD Daily Temperature")
     axes[0].grid(True, alpha=0.3)
     axes[0].legend()
 
-    axes[1].plot(samples, heater, marker="s", label="Heater power")
-    axes[1].set_xlabel("Dataset sample")
+    axes[1].plot(samples, heater, label="Recommended heater command")
+    axes[1].set_xlabel("Daily sample")
     axes[1].set_ylabel("Heater command (%)")
     axes[1].set_ylim(0, 100)
     axes[1].grid(True, alpha=0.3)
@@ -42,27 +43,49 @@ def create_plot(results, output_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run the Mamdani fuzzy temperature controller.")
-    parser.add_argument("--input", default=str(ROOT / "data" / "temperature_dataset.csv"))
-    parser.add_argument("--output", default=str(ROOT / "results" / "fuzzy_controller_results.csv"))
+    parser = argparse.ArgumentParser(
+        description="Run the Mamdani fuzzy controller on a temperature dataset."
+    )
+    parser.add_argument(
+        "--input",
+        default=str(DEFAULT_INPUT),
+        help="Input CSV (default: normalized Pune IMD dataset)",
+    )
+    parser.add_argument(
+        "--output",
+        default=str(ROOT / "results" / "fuzzy_controller_results.csv"),
+        help="Output results CSV",
+    )
     parser.add_argument("--plot", action="store_true", help="Generate an optional PNG plot")
     args = parser.parse_args()
 
-    results = process_dataset(args.input, args.output)
+    input_path = Path(args.input)
+    if not input_path.is_file():
+        raise SystemExit(
+            f"Input dataset not found: {input_path}\n"
+            "First run: python scripts/download_imd_pune_dataset.py\n"
+            "To use the original synthetic example instead, pass "
+            "--input data/temperature_dataset.csv"
+        )
+
+    results = process_dataset(str(input_path), args.output)
 
     print("\nFUZZY TEMPERATURE CONTROLLER")
-    print("=" * 70)
-    print(f"{'ID':<8}{'Setpoint °C':>14}{'Measured °C':>15}{'Error °C':>12}{'Heater %':>12}")
-    print("-" * 70)
+    print("=" * 94)
+    headers = ["ID", "Date", "Setpoint °C", "Daily mean °C", "Error °C", "Heater %"]
+    print(f"{headers[0]:<7}{headers[1]:<14}{headers[2]:>14}{headers[3]:>16}{headers[4]:>12}{headers[5]:>12}")
+    print("-" * 94)
     for row in results:
+        date_value = str(row.get("timestamp", "-"))
         print(
-            f"{str(row['sample_id']):<8}"
+            f"{str(row['sample_id']):<7}"
+            f"{date_value:<14}"
             f"{row['setpoint_c']:>14.1f}"
-            f"{row['measured_temperature_c']:>15.1f}"
+            f"{row['measured_temperature_c']:>16.1f}"
             f"{row['error_c']:>12.1f}"
             f"{row['heater_power_percent']:>12.2f}"
         )
-    print("-" * 70)
+    print("-" * 94)
     print(f"Processed {len(results)} rows.")
     print(f"Results saved to: {args.output}")
 
