@@ -42,6 +42,7 @@ class ImdDatasetTests(unittest.TestCase):
     def test_date_and_missing_number_parsing(self):
         self.assertEqual(parse_date("01-02-2024"), "2024-02-01")
         self.assertIsNone(parse_number("NA"))
+        self.assertIsNone(parse_number("-9999"))
 
 
 if __name__ == "__main__":
