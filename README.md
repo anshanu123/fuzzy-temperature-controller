@@ -1,70 +1,90 @@
 # Fuzzy Temperature Controller
 
-A small, reproducible **Mamdani Fuzzy Inference System (FIS)** that converts temperature error into a heater-power command (0–100%).
+A reproducible **Mamdani Fuzzy Inference System (FIS)** that converts the
+difference between a target temperature and a measured/test temperature into
+a heater-power recommendation (0–100%).
 
-This project was prepared as the implementation for the **Soft Computing, Unit II** activity:
+This project was prepared for the **Soft Computing, Unit II** activity:
+implement a soft-computing algorithm using a dataset and present the results.
 
-> Implement a soft-computing algorithm using a dataset and present the results.
+## Real dataset used
 
-## What it demonstrates
+The primary dataset is the public-domain **Pune Daily Temperature Data
+1951–2024**, published by OpenCity and attributed to the India Meteorological
+Department (IMD).
 
-- Crisp input calculation: `error = setpoint - measured_temperature`
-- Fuzzification with triangular and trapezoidal membership functions
-- Mamdani min implication and max aggregation
-- Centroid defuzzification
-- Batch processing of a CSV dataset
-- Unit tests and optional visualizations
+- [Dataset collection and source information](https://data.opencity.in/dataset/daily-temperature-70-years-data-for-major-indian-cities)
+- [Pune CSV resource and data dictionary](https://data.opencity.in/dataset/daily-temperature-70-years-data-for-major-indian-cities/resource/7a654494-2597-4405-8eb4-f0db760f1c1b)
+- The source contains daily date, rainfall, maximum temperature and minimum
+  temperature. Its metadata describes Pune data at 18.5°N, 73.5°E through 2020
+  and Pune IMD station data from 2021 onward (sourced via Ogimet).
+- The resource metadata states **Public Domain**.
 
-**Safety:** this is an educational software simulation. It does not read a physical sensor or control a real heater. Do not connect it to hardware without independent safety controls, engineering review and hardware-in-the-loop validation.
+The project derives a daily midpoint:
+
+`daily_mean_c = (temp_max_c + temp_min_c) / 2`
+
+This daily mean is passed to the fuzzy system as an **outdoor-air temperature
+test input**. It is not an indoor room sensor reading. The meteorological data
+does not contain a heater setpoint, so the downloader adds an assumed 24°C
+setpoint by default. You can change it.
+
+The previous `data/temperature_dataset.csv` is retained as a small synthetic
+example for quick checks; it is no longer the default input.
 
 ## Project structure
 
 ```text
 fuzzy-temperature-controller/
 ├── data/
-│   └── temperature_dataset.csv
+│   ├── README.md
+│   └── temperature_dataset.csv              # original synthetic example
 ├── docs/
 │   └── methodology.md
+├── scripts/
+│   └── download_imd_pune_dataset.py          # fetch + normalize real data
 ├── results/
-│   └── .gitkeep
-├── src/
-│   └── fuzzy_temperature/
-│       ├── __init__.py
-│       ├── controller.py
-│       ├── membership.py
-│       └── dataset.py
+├── src/fuzzy_temperature/
+│   ├── controller.py
+│   ├── membership.py
+│   └── dataset.py
 ├── tests/
-│   └── test_controller.py
+│   ├── test_controller.py
+│   └── test_imd_dataset.py
 ├── visualizations/
-│   └── .gitkeep
 ├── main.py
-├── requirements.txt
-├── .gitignore
-└── LICENSE
+└── requirements.txt
 ```
 
-## Requirements
+## Run on Windows / Linux / macOS
 
-- Python 3.9+
-- Core implementation uses only the Python standard library.
-- `matplotlib` is optional and only needed for plots.
+Python 3.9+ is required. The dataset download uses only the Python standard
+library.
 
-## Run on Windows
-
-Open Command Prompt in the repository folder:
+1. Clone the repository and open a terminal in its root directory.
+2. Download and normalize the Pune IMD file:
 
 ```bash
-python --version
+python scripts/download_imd_pune_dataset.py
+```
+
+To choose another assumed setpoint:
+
+```bash
+python scripts/download_imd_pune_dataset.py --setpoint-c 22
+```
+
+3. Run the fuzzy controller:
+
+```bash
 python main.py
 ```
 
-The program reads `data/temperature_dataset.csv`, prints a result table and writes:
+The output is written to `results/fuzzy_controller_results.csv`. Each result
+row retains the timestamp, source daily minimum/maximum and rainfall where
+available, as well as the error and fuzzy heater recommendation.
 
-```text
-results/fuzzy_controller_results.csv
-```
-
-### Optional plots
+### Optional visualization
 
 ```bash
 python -m pip install -r requirements.txt
@@ -73,55 +93,47 @@ python main.py --plot
 
 The plot is saved to `visualizations/controller_output.png`.
 
+### Run the original synthetic example
+
+```bash
+python main.py --input data/temperature_dataset.csv
+```
+
 ### Run tests
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## Input dataset
-
-`data/temperature_dataset.csv` contains illustrative sample values with these columns:
-
-| Column | Meaning |
-|---|---|
-| `sample_id` | Unique sample number |
-| `setpoint_c` | Desired temperature in °C |
-| `measured_temperature_c` | Measured/simulated temperature in °C |
-
-The sample CSV is a **synthetic teaching dataset**, not actual sensor readings.
-
 ## Controller design
 
-The error is:
+The crisp input is:
 
-\[
-e = T_{set} - T_{measured}
-\]
+`error = setpoint - measured_temperature`
 
-The input universe is limited to -10°C through +10°C.
+A positive error means the input temperature is below the target; a negative
+error means it is above the target. The input universe is clipped to -10°C
+through +10°C.
 
-Input fuzzy sets:
+Input fuzzy sets: Negative, Zero, Positive Small and Positive Large.
+Output fuzzy sets: Off, Low, Medium and High (0–100% heater command).
 
-- `negative`: temperature is above the setpoint
-- `zero`: temperature is approximately at the setpoint
-- `positive_small`: temperature is slightly below the setpoint
-- `positive_large`: temperature is significantly below the setpoint
+The inference process uses Mamdani minimum implication, maximum aggregation
+and centroid defuzzification. See [docs/methodology.md](docs/methodology.md)
+for the rule table and detailed method.
 
-Output universe: heater power from 0% to 100%.
+## Important limitations and interpretation
 
-Mamdani rules:
-
-1. IF error is Negative THEN heater is Off.
-2. IF error is Zero THEN heater is Low.
-3. IF error is Positive Small THEN heater is Medium.
-4. IF error is Positive Large THEN heater is High.
-
-The implementation clips each output membership function by its rule firing strength, aggregates the clipped sets using maximum, then calculates the centroid.
-
-## Important interpretation
-
-The output is a **control recommendation**, not a simulated room-temperature trajectory. The dataset supplies independent temperature samples; it does not model thermal inertia, heater dynamics, room heat loss or sensor delay. To evaluate closed-loop control performance (overshoot, settling time and steady-state error), a separate plant/thermal model is needed.
+- Pune daily outdoor air temperatures are being used as a real-world
+  temperature dataset for an educational fuzzy-inference experiment.
+- A daily mean derived from Tmax/Tmin is not a live sensor reading and does
+  not represent indoor temperature.
+- The controller output is a **recommendation**, not a recorded heater action.
+- The program does not simulate thermal inertia, room heat loss, actuator
+  dynamics, sensor lag, overshoot or settling time. Closed-loop performance
+  requires a separate thermal-plant model and time-step simulation.
+- This is software for academic demonstration only. Do not connect it to a
+  physical heater without independent safety controls and engineering review.
 
 ## Academic details
 
@@ -135,9 +147,11 @@ The output is a **control recommendation**, not a simulated room-temperature tra
 
 ## Suggested demonstration
 
-1. Explain the setpoint and measured temperature.
-2. Show the CSV input.
-3. Explain the membership functions and IF–THEN rules.
-4. Run `python main.py`.
-5. Open the generated result CSV and explain how heater power changes as the error changes.
-6. Run the unit tests to demonstrate correctness of core functions.
+1. Explain the source, location and daily Tmax/Tmin fields.
+2. Download the dataset and inspect the normalized CSV.
+3. Explain why daily mean is used as the temperature input and why 24°C is an
+   assumed setpoint.
+4. Demonstrate fuzzification, Mamdani rules and centroid defuzzification.
+5. Run `python main.py`, inspect the result CSV and interpret heater commands.
+6. Run unit tests and discuss why this is open-loop inference rather than a
+   closed-loop room-heating simulation.
