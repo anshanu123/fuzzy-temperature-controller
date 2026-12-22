@@ -103,7 +103,7 @@ def normalize_imd_rows(
             _first_value(by_header, "tempmax", "tempmaxc", "maximumtemperature", "maxtemperature")
         )
         temp_min = parse_number(
-            _first_value(by_header, "tempmin", "tempmin", "tempminc", "minimumtemperature", "mintemperature")
+            _first_value(by_header, "tempmin", "tempminc", "minimumtemperature", "mintemperature")
         )
         if not date_value or temp_max is None or temp_min is None:
             skipped += 1
